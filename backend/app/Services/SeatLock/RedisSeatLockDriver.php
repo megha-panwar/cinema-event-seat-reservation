@@ -8,25 +8,27 @@ use Illuminate\Support\Facades\Redis;
 class RedisSeatLockDriver implements SeatLockDriver
 {
     /**
-     * Lua script: atomically check all target seat keys, fail if any is owned by another user,
-     * otherwise set all keys with identical expiration timestamp.
+     * Lua script: atomically check all target seat keys, fail if any is owned by another user
+     * and not yet expired, otherwise set all keys with identical expiration timestamp.
      *
      * KEYS: target seat lock keys
      * ARGV[1]: user_id
      * ARGV[2]: ttl_seconds
      * ARGV[3]: expires_at_unix
+     * ARGV[4]: current_unix_timestamp
      */
     private const ACQUIRE_LUA = <<<'LUA'
 local userId = tostring(ARGV[1])
 local ttl = tonumber(ARGV[2])
 local expiresAt = tonumber(ARGV[3])
+local nowTs = tonumber(ARGV[4])
 local conflicts = {}
 
 for i, key in ipairs(KEYS) do
     local existing = redis.call('GET', key)
     if existing then
-        local owner = string.match(existing, '^(%d+):')
-        if owner ~= userId then
+        local owner, existingExp = string.match(existing, '^(%d+):(%d+)$')
+        if owner and owner ~= userId and tonumber(existingExp) > nowTs then
             local seatId = string.match(key, ':(%d+)$')
             table.insert(conflicts, tonumber(seatId))
         end
@@ -80,7 +82,7 @@ LUA;
         $result = Redis::eval(
             self::ACQUIRE_LUA,
             count($keys),
-            ...array_merge($keys, [(string) $userId, (string) $effectiveTtl, (string) $expiresAt])
+            ...array_merge($keys, [(string) $userId, (string) $effectiveTtl, (string) $expiresAt, (string) $now])
         );
 
         if ((int) ($result[0] ?? 0) === 1) {
