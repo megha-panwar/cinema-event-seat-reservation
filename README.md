@@ -1,133 +1,122 @@
-# Biglietti — Real-Time Theatre & Cinema Seat Reservation
+# Biglietti — Real-Time Theatre Seat Reservation
 
-A full-stack theatre and cinema seat locking & booking application inspired by European box-office ticketing platforms (*Bilbaro / Biglietti*). Built with **Laravel 10**, **Sanctum**, **Redis atomic Lua seat locks**, **Stripe HMAC webhook verification**, **Pest**, **React + TypeScript + Tailwind CSS**, and **Docker Compose**.
+A full-stack Cinema & Theatre Seat Locking and Booking application inspired by **Bilbaro / Biglietti**. Built with **Laravel 10**, **Sanctum**, **Redis atomic Lua seat locks**, **verified Stripe webhooks**, **React + TypeScript**, **Pest**, and **Docker Compose**.
 
 ---
 
-## Architecture Overview
+## Architecture
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript Box-Office UI"] -->|"REST JSON + Sanctum Bearer"| API["Laravel 10 API"]
-    API -->|"Atomic Lua Seat Holds (NX / EX)"| Redis["Redis 7 (10m Hold TTL)"]
-    API -->|"Events, Seats, Bookings (lockForUpdate)"| DB["MySQL 8.0"]
-    Stripe["Stripe Webhook / Test Trigger"] -->|"POST /api/webhooks/stripe (HMAC-SHA256)"| API
+    UI["React + TypeScript Box Office UI"] -->|"REST JSON + Sanctum Token"| API["Laravel 10 API"]
+    API -->|"Atomic Multi-Seat Lua Locks (TTL 600s)"| Redis["Redis 7"]
+    API -->|"Events, Seats, Bookings (lockForUpdate)"| DB["MySQL 8"]
+    Stripe["Stripe Webhook / CLI"] -->|"POST /api/webhooks/stripe (HMAC-SHA256)"| API
 ```
 
-### Two-Layer Concurrency & Idempotency Guarantee
-1. **Temporary Hold Layer (Redis Lua Scripts):** `RedisSeatLockDriver` executes atomic Lua scripts on `POST /api/events/{event}/holds` so multi-seat holds are **all-or-nothing** — if any requested seat is locked by another user, zero seats are locked and the API returns `409 Conflict` with conflicting seat codes. Releases check lock ownership before `DEL`.
-2. **Checkout Commit Layer (Database Transactions):** `BookingService::confirmByPaymentIntent()` runs inside `DB::transaction()` using `lockForUpdate()` on both the `Booking` and target `Seat` rows. Duplicate `payment_intent.succeeded` webhooks are handled **idempotently**.
+### Concurrency & Reliability Guarantees
+1. **All-or-Nothing Redis Seat Holds (`RedisSeatLockDriver`):**
+   - Uses an atomic Redis Lua script (`EVAL`) to verify every requested seat in a selection before locking any of them (`SET key owner:expiresAt EX ttl`).
+   - If User A locks `B07` and User B requests `[B06, B07]`, the entire batch fails with `409 Conflict` without leaving `B06` partially locked.
+   - Lock release uses an owner-checked Lua script so an expired lock re-acquired by another user can never be deleted by the previous holder.
+2. **Two-Layer Booking Confirmation (`BookingService`):**
+   - Creating a pending booking validates active seat holds and computes ticket + box-office fee totals exclusively on the server.
+   - Confirming payment (`payment_intent.succeeded`) executes inside a database transaction with `lockForUpdate()` row locks and is **idempotent** across duplicate webhook deliveries.
+3. **Verified Stripe Webhook Endpoint:**
+   - Validates `Stripe-Signature` (`t=...,v1=...`) HMAC-SHA256 signatures with a 300-second replay window using `hash_equals()`.
 
 ---
 
 ## Quick Start (Docker Compose)
 
-1. **Copy environment templates** (zero secrets are committed):
+1. Copy environment templates (never commit `.env` files):
    ```bash
    cp .env.example .env
    cp backend/.env.example backend/.env
    cp frontend/.env.example frontend/.env
    ```
 
-2. **Start all services** (`app`, `nginx`, `db`, `redis`, `frontend`):
+2. Start all services (`app`, `nginx`, `db`, `redis`, `frontend`):
    ```bash
    docker-compose up -d --build
    ```
 
-3. **Install backend dependencies, migrate, and seed demo data:**
+3. Initialize Laravel key, run migrations, and seed sample shows + demo accounts:
    ```bash
-   docker-compose exec app composer install
    docker-compose exec app php artisan key:generate
    docker-compose exec app php artisan migrate --seed
    ```
 
-4. **Open the app:**
-   - **Frontend Box-Office UI:** `http://localhost:5173`
-   - **Laravel REST API:** `http://localhost:8000/api/events`
+4. Open the application:
+   - **Frontend UI:** `http://localhost:5173`
+   - **Laravel API:** `http://localhost:8000/api/events`
 
-5. **Demo Concurrency Walkthrough:**
-   - Use the header switcher to sign in as **Alice R.** (`alice@example.com` / `password`) and lock seats `B07`, `B08`.
-   - Open an incognito window (or switch to **Bob M.**, `bob@example.com` / `password`) and click `B07` — the API rejects with `409 Conflict` while displaying the active hold state.
-   - Proceed through **Complete Reservation** and **Simulate Stripe Payment** (or send a signed webhook to `/api/webhooks/stripe`) to confirm the booking.
+### Demo Accounts (Seeded)
+| Guest | Email | Password |
+| :--- | :--- | :--- |
+| **Alice Rossi** | `alice@example.com` | `password` |
+| **Bob Moretti** | `bob@example.com` | `password` |
+
+Use the **Alice R. / Bob M.** header toggle (or two side-by-side browser windows) to test real-time Redis seat-lock contention.
 
 ---
 
-## Local Setup (Without Docker)
+## Local Development (Without Docker)
 
+### Backend
 ```bash
-# Backend
 cd backend
-cp .env.example .env
 composer install
+cp .env.example .env
 php artisan key:generate
 php artisan migrate --seed
 php artisan serve --port=8000
+```
 
-# Frontend
-cd ../frontend
-cp .env.example .env
+### Frontend
+```bash
+cd frontend
 npm install
 npm run dev
 ```
 
 ---
 
-## REST API Endpoints
+## API Endpoints
 
 | Method | Endpoint | Description | Auth |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Register account & issue Sanctum token | Public |
-| `POST` | `/api/auth/login` | Authenticate & issue Sanctum token | Public |
-| `POST` | `/api/auth/logout` | Revoke current access token | Sanctum |
-| `GET` | `/api/auth/user` | Return authenticated user profile | Sanctum |
-| `GET` | `/api/events` | List active performances & seat counts | Public |
-| `GET` | `/api/events/{event}/seats` | Floorplan seats merged with live Redis holds | Optional |
-| `POST` | `/api/events/{event}/holds` | Atomically lock 1–6 seats in Redis | Sanctum |
-| `DELETE` | `/api/events/{event}/holds` | Release selected or all user seat holds | Sanctum |
-| `GET` | `/api/bookings` | List authenticated user's bookings | Sanctum |
-| `POST` | `/api/events/{event}/bookings` | Create `pending` booking from active holds | Sanctum |
-| `GET` | `/api/bookings/{booking}` | Fetch single booking details | Sanctum |
-| `POST` | `/api/bookings/{booking}/simulate-payment` | Local/testing demo trigger for checkout | Sanctum (`local`/`testing`) |
-| `POST` | `/api/webhooks/stripe` | Verified Stripe webhook (`payment_intent.succeeded` / `failed`) | `Stripe-Signature` HMAC |
-
-### Testing the Stripe Webhook Locally
-```bash
-PAYLOAD='{"type":"payment_intent.succeeded","data":{"object":{"id":"pi_test_123"}}}'
-TS=$(date +%s)
-SIG=$(printf "%s.%s" "$TS" "$PAYLOAD" | openssl dgst -sha256 -hmac "whsec_local_test_secret_change_me" | awk '{print $2}')
-
-curl -X POST http://localhost:8000/api/webhooks/stripe \
-  -H "Content-Type: application/json" \
-  -H "Stripe-Signature: t=${TS},v1=${SIG}" \
-  -d "$PAYLOAD"
-```
+| `POST` | `/api/auth/register` | Register guest and issue Sanctum bearer token | Public |
+| `POST` | `/api/auth/login` | Authenticate guest and issue Sanctum token | Public |
+| `POST` | `/api/auth/logout` | Revoke current Sanctum token | Sanctum |
+| `GET` | `/api/auth/user` | Return authenticated guest profile | Sanctum |
+| `GET` | `/api/events` | List active performances with seat availability | Public |
+| `GET` | `/api/events/{event}/seats` | Seat map merged with live Redis hold overlays | Optional |
+| `POST` | `/api/events/{event}/holds` | Atomically lock 1–6 seats in Redis (10 min TTL) | Sanctum |
+| `DELETE` | `/api/events/{event}/holds` | Release selected (or all) user seat holds | Sanctum |
+| `GET` | `/api/bookings` | List authenticated user's reservations | Sanctum |
+| `POST` | `/api/events/{event}/bookings` | Create pending booking from active holds | Sanctum |
+| `POST` | `/api/bookings/{booking}/simulate-payment` | Local/demo trigger for webhook confirmation | Sanctum (`local`) |
+| `POST` | `/api/webhooks/stripe` | Verified idempotent Stripe webhook handler | `Stripe-Signature` |
 
 ---
 
 ## Automated Tests
 
-The backend includes Pest feature tests covering Sanctum auth, event/seat state merging, Redis atomic batch locking, `409 Conflict` race conditions, TTL expiration, owner-only lock release, Stripe signature verification, and webhook idempotency.
+The backend ships with **14 Pest tests (56 assertions)** covering Sanctum auth, event & seat state overlays, Redis multi-seat atomicity, `409 Conflict` lock collisions, owner-checked release, TTL expiry, booking validation, Stripe HMAC signature verification, and webhook idempotency.
 
 ```bash
-# Run Pest feature tests (uses phpunit.xml sqlite/array defaults locally; CI runs against live MySQL + Redis)
 cd backend
 php artisan test
-
-# Run code style checks
-./vendor/bin/pint --test
-
-# Frontend typecheck & production build
-cd ../frontend
-npm run typecheck
-npm run build
 ```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) runs Laravel Pint, the full Pest suite against a live `redis:7-alpine` service container (`SEAT_LOCK_DRIVER=redis`), TypeScript `tsc --noEmit`, and `vite build`.
 
 ---
 
-## UI Captures
+## UI Preview & Screenshots
 
-Once running locally via `docker-compose up`, add 2–3 screenshots or an animated GIF of the two-tab Alice/Bob seat-locking flow under `docs/` and embed them here:
-
-- `docs/seat-map.png` — Auditorium floorplan & perforated ticket stub
-- `docs/concurrency-409.gif` — Side-by-side concurrent booking conflict
-- `docs/confirmed-ticket.png` — Confirmed admission pass after Stripe webhook
+Add 2–3 screenshots or a short GIF in `docs/` once running locally via Docker:
+- `docs/seat-grid-overview.png` — Auditorium floorplan & perforated ticket stub
+- `docs/concurrent-hold-conflict.gif` — Side-by-side Alice & Bob `409 Conflict` demo
+- `docs/confirmed-ticket-pass.png` — Confirmed admission pass after Stripe webhook
