@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .seat-booked-hatch {
+    background-color: #e2ddd3;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 4px,
+      rgba(24, 22, 20, 0.09) 4px,
+      rgba(24, 22, 20, 0.09) 5px
+    );
+  }
+}
+
+@keyframes seat-conflict-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-seat-shake {
+  animation: seat-conflict-shake 240ms ease-in-out;
+}
