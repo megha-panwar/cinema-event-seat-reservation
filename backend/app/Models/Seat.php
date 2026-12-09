@@ -11,6 +11,7 @@ class Seat extends Model
     use HasFactory;
 
     public const STATUS_AVAILABLE = 'available';
+
     public const STATUS_BOOKED = 'booked';
 
     protected $fillable = [

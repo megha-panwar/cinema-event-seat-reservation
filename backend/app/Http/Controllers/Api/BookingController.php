@@ -14,8 +14,7 @@ class BookingController extends Controller
 {
     public function __construct(
         private readonly BookingService $bookings
-    ) {
-    }
+    ) {}
 
     public function index(Request $request): JsonResponse
     {

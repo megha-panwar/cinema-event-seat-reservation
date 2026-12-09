@@ -13,8 +13,7 @@ class SeatHoldController extends Controller
 {
     public function __construct(
         private readonly SeatLockService $seatLocks
-    ) {
-    }
+    ) {}
 
     public function store(Request $request, Event $event): JsonResponse
     {

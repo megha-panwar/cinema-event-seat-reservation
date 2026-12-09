@@ -10,8 +10,7 @@ class SeatLockService
 {
     public function __construct(
         private readonly SeatLockDriver $driver
-    ) {
-    }
+    ) {}
 
     /**
      * Acquire atomic temporary holds on the requested seats for a user.

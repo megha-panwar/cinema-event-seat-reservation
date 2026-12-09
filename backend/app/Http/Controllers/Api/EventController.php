@@ -13,8 +13,7 @@ class EventController extends Controller
 {
     public function __construct(
         private readonly SeatLockService $seatLocks
-    ) {
-    }
+    ) {}
 
     public function index(): JsonResponse
     {

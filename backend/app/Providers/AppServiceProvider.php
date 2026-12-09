@@ -16,8 +16,8 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(SeatLockDriver::class, function () {
             return config('services.seat_lock.driver') === 'array'
-                ? new ArraySeatLockDriver()
-                : new RedisSeatLockDriver();
+                ? new ArraySeatLockDriver
+                : new RedisSeatLockDriver;
         });
     }
 

@@ -15,8 +15,7 @@ class BookingService
 {
     public function __construct(
         private readonly SeatLockService $seatLocks
-    ) {
-    }
+    ) {}
 
     /**
      * Create a pending booking only if the user currently holds all requested seats.
