@@ -25,18 +25,30 @@ class EventController extends Controller
                 'seats as available_seats_count' => fn ($q) => $q->where('status', Seat::STATUS_AVAILABLE),
             ])
             ->get()
-            ->map(fn (Event $event) => [
-                'id' => $event->id,
-                'slug' => $event->slug,
-                'title' => $event->title,
-                'venue_name' => $event->venue_name,
-                'stage_label' => $event->stage_label,
-                'starts_at' => $event->starts_at?->toIso8601String(),
-                'rows_count' => $event->rows_count,
-                'seats_per_row' => $event->seats_per_row,
-                'total_seats_count' => $event->total_seats_count,
-                'available_seats_count' => $event->available_seats_count,
-            ]);
+            ->map(function (Event $event) {
+                $seatIds = $event->seats()->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $holdsCount = count($this->seatLocks->getEventHolds($event->id, $seatIds));
+                $liveAvailable = max(0, $event->available_seats_count - $holdsCount);
+
+                return [
+                    'id' => $event->id,
+                    'slug' => $event->slug,
+                    'title' => $event->title,
+                    'venue_name' => $event->venue_name,
+                    'city' => $event->city,
+                    'screen_name' => $event->screen_name,
+                    'language' => $event->language,
+                    'format' => $event->format,
+                    'certificate' => $event->certificate,
+                    'duration_minutes' => $event->duration_minutes,
+                    'stage_label' => $event->stage_label,
+                    'starts_at' => $event->starts_at?->toIso8601String(),
+                    'rows_count' => $event->rows_count,
+                    'seats_per_row' => $event->seats_per_row,
+                    'total_seats_count' => $event->total_seats_count,
+                    'available_seats_count' => $liveAvailable,
+                ];
+            });
 
         return response()->json(['events' => $events]);
     }
@@ -87,6 +99,12 @@ class EventController extends Controller
                 'slug' => $event->slug,
                 'title' => $event->title,
                 'venue_name' => $event->venue_name,
+                'city' => $event->city,
+                'screen_name' => $event->screen_name,
+                'language' => $event->language,
+                'format' => $event->format,
+                'certificate' => $event->certificate,
+                'duration_minutes' => $event->duration_minutes,
                 'stage_label' => $event->stage_label,
                 'starts_at' => $event->starts_at?->toIso8601String(),
                 'rows_count' => $event->rows_count,
@@ -95,7 +113,7 @@ class EventController extends Controller
                 'total_seats_count' => $seats->count(),
             ],
             'hold_expires_at' => $myHoldExpiresAt ? gmdate('c', $myHoldExpiresAt) : null,
-            'booking_fee_cents' => (int) config('services.seat_lock.booking_fee_cents', 150),
+            'booking_fee_cents' => (int) config('services.seat_lock.booking_fee_cents', 2500),
             'seats' => $mapped->values(),
         ]);
     }

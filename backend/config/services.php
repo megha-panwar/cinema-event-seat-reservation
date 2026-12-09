@@ -39,7 +39,7 @@ return [
         'driver' => env('SEAT_LOCK_DRIVER', 'redis'),
         'ttl_seconds' => (int) env('SEAT_LOCK_TTL_SECONDS', 600),
         'max_seats' => (int) env('SEAT_LOCK_MAX_SEATS', 6),
-        'booking_fee_cents' => (int) env('BOOKING_FEE_CENTS', 150),
+        'booking_fee_cents' => (int) env('BOOKING_FEE_CENTS', 2500),
     ],
 
 ];

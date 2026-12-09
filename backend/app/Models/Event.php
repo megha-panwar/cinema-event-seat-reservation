@@ -14,6 +14,12 @@ class Event extends Model
         'slug',
         'title',
         'venue_name',
+        'city',
+        'screen_name',
+        'language',
+        'format',
+        'certificate',
+        'duration_minutes',
         'stage_label',
         'starts_at',
         'rows_count',
@@ -25,6 +31,7 @@ class Event extends Model
         'starts_at' => 'datetime',
         'rows_count' => 'integer',
         'seats_per_row' => 'integer',
+        'duration_minutes' => 'integer',
     ];
 
     public function seats(): HasMany
@@ -38,7 +45,7 @@ class Event extends Model
     }
 
     /**
-     * Populate the auditorium seat grid for this event.
+     * Populate the 2-room cinema auditorium seat grid (Silver, Gold, Platinum in INR paise).
      */
     public function generateSeats(array $preBookedCodes = []): void
     {
@@ -47,9 +54,11 @@ class Event extends Model
         $records = [];
 
         foreach ($rows as $rowLabel) {
-            $isOrchestra = in_array($rowLabel, ['A', 'B'], true);
-            $tier = $isOrchestra ? 'orchestra' : 'grand_tier';
-            $priceCents = $isOrchestra ? 2800 : 1800;
+            [$tier, $priceCents] = match (true) {
+                in_array($rowLabel, ['A', 'B'], true) => ['silver', 18000],
+                in_array($rowLabel, ['C', 'D'], true) => ['gold', 26000],
+                default => ['platinum', 38000],
+            };
 
             for ($num = 1; $num <= $this->seats_per_row; $num++) {
                 $code = sprintf('%s%02d', $rowLabel, $num);

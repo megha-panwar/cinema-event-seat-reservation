@@ -30,8 +30,8 @@ it('creates a pending booking with server-computed totals from active holds', fu
     $event = Event::factory()->create();
     $event->generateSeats();
 
-    // Orchestra A01 (2800) + Grand Tier C01 (1800) + Fee (150) = 4750 cents
-    $seats = $event->seats()->whereIn('seat_code', ['A01', 'C01'])->get();
+    // Silver A01 (18000) + Gold C01 (26000) + Platinum E01 (38000) + Fee (2500) = 84500 paise
+    $seats = $event->seats()->whereIn('seat_code', ['A01', 'C01', 'E01'])->get();
 
     $this->actingAs($alice, 'sanctum')
         ->postJson("/api/events/{$event->id}/holds", [
@@ -46,9 +46,9 @@ it('creates a pending booking with server-computed totals from active holds', fu
 
     $booking->assertCreated()
         ->assertJsonPath('booking.status', Booking::STATUS_PENDING)
-        ->assertJsonPath('booking.subtotal_cents', 4600)
-        ->assertJsonPath('booking.fee_cents', 150)
-        ->assertJsonPath('booking.total_cents', 4750);
+        ->assertJsonPath('booking.subtotal_cents', 82000)
+        ->assertJsonPath('booking.fee_cents', 2500)
+        ->assertJsonPath('booking.total_cents', 84500);
 });
 
 it('rejects stripe webhooks with an invalid signature', function () {

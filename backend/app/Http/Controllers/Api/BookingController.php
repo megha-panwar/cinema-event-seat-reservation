@@ -20,7 +20,7 @@ class BookingController extends Controller
     {
         $bookings = Booking::query()
             ->where('user_id', $request->user()->id)
-            ->with(['event:id,title,venue_name,starts_at', 'items.seat:id,seat_code,row_label,seat_number,tier'])
+            ->with(['event:id,title,venue_name,city,screen_name,starts_at', 'items.seat:id,seat_code,row_label,seat_number,tier'])
             ->latest()
             ->get()
             ->map(fn (Booking $b) => $this->formatBooking($b));
@@ -55,7 +55,7 @@ class BookingController extends Controller
     {
         abort_unless($booking->user_id === $request->user()->id, 403);
 
-        $booking->load(['event:id,title,venue_name,starts_at', 'items.seat:id,seat_code,row_label,seat_number,tier']);
+        $booking->load(['event:id,title,venue_name,city,screen_name,starts_at', 'items.seat:id,seat_code,row_label,seat_number,tier']);
 
         return response()->json(['booking' => $this->formatBooking($booking)]);
     }
@@ -99,6 +99,8 @@ class BookingController extends Controller
                 'id' => $booking->event->id,
                 'title' => $booking->event->title,
                 'venue_name' => $booking->event->venue_name,
+                'city' => $booking->event->city,
+                'screen_name' => $booking->event->screen_name,
                 'starts_at' => $booking->event->starts_at?->toIso8601String(),
             ] : null,
             'seats' => $booking->items->map(fn ($item) => [
