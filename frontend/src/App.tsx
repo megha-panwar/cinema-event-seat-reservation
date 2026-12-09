@@ -3,6 +3,8 @@ import { ApiRequestError, api } from './api/client';
 import { AuditoriumMap } from './components/AuditoriumMap';
 import { AuthModal } from './components/AuthModal';
 import { HeaderBar } from './components/HeaderBar';
+import { MyTicketsModal } from './components/MyTicketsModal';
+import { ShowtimesBrowser } from './components/ShowtimesBrowser';
 import { TicketStub } from './components/TicketStub';
 import type { Booking, EventSummary, SeatItem, User } from './types/boxOffice';
 
@@ -17,11 +19,12 @@ export default function App() {
   });
 
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [activeEvent, setActiveEvent] = useState<EventSummary | null>(null);
   const [seats, setSeats] = useState<SeatItem[]>([]);
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
-  const [bookingFeeCents, setBookingFeeCents] = useState<number>(150);
+  const [bookingFeeCents, setBookingFeeCents] = useState<number>(2500);
 
   const [pendingBooking, setPendingBooking] = useState<Booking | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
@@ -31,8 +34,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const [ticketsOpen, setTicketsOpen] = useState(false);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [myBookings, setMyBookings] = useState<Booking[]>([]);
 
   const persistAuth = (nextUser: User | null, nextToken: string | null) => {
     setUser(nextUser);
@@ -46,19 +54,20 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    api
-      .getEvents()
-      .then((res) => {
-        setEvents(res.events);
-        if (res.events.length > 0) {
-          setSelectedEventId((prev) => prev ?? res.events[0].id);
-        }
-      })
-      .catch(() => {
-        setBanner({ text: 'Unable to reach Laravel API. Ensure backend is running.', tone: 'error' });
-      });
+  const loadEvents = useCallback(async () => {
+    try {
+      const res = await api.getEvents();
+      setEvents(res.events);
+    } catch {
+      setBanner({ text: 'Unable to reach Laravel API. Ensure backend is running.', tone: 'error' });
+    } finally {
+      setEventsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
 
   const refreshSeatMap = useCallback(async () => {
     if (!selectedEventId) return;
@@ -74,12 +83,19 @@ export default function App() {
   }, [selectedEventId, token]);
 
   useEffect(() => {
+    if (!selectedEventId) return;
     void refreshSeatMap();
     const timer = window.setInterval(() => {
       void refreshSeatMap();
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [refreshSeatMap]);
+  }, [selectedEventId, refreshSeatMap]);
+
+  const openAuthModal = (mode: 'login' | 'register') => {
+    setAuthError(null);
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
 
   const handleLogin = async (email: string, password: string) => {
     setAuthBusy(true);
@@ -122,6 +138,21 @@ export default function App() {
     setConfirmedBooking(null);
   };
 
+  const handleOpenMyTickets = async () => {
+    if (!token) {
+      openAuthModal('login');
+      return;
+    }
+    setTicketsOpen(true);
+    setTicketsLoading(true);
+    try {
+      const res = await api.getBookings(token);
+      setMyBookings(res.bookings);
+    } finally {
+      setTicketsLoading(false);
+    }
+  };
+
   const triggerShake = (codes: string[]) => {
     setShakingSeats(codes);
     window.setTimeout(() => setShakingSeats([]), 280);
@@ -130,7 +161,7 @@ export default function App() {
   const handleSeatClick = async (seat: SeatItem) => {
     if (!selectedEventId) return;
     if (!token) {
-      setAuthModalOpen(true);
+      openAuthModal('login');
       return;
     }
 
@@ -211,10 +242,11 @@ export default function App() {
       setConfirmedBooking(res.booking);
       setPendingBooking(null);
       setBanner({
-        text: `Booking ${res.booking.reference} confirmed via simulated Stripe webhook.`,
+        text: `Ticket ${res.booking.reference} confirmed! View anytime under My Tickets.`,
         tone: 'success',
       });
       await refreshSeatMap();
+      await loadEvents();
     } catch (err) {
       if (err instanceof ApiRequestError) {
         setBanner({ text: err.message, tone: 'error' });
@@ -224,59 +256,87 @@ export default function App() {
     }
   };
 
+  const handleSelectShowtime = (evt: EventSummary) => {
+    setSelectedEventId(evt.id);
+    setActiveEvent(evt);
+    setPendingBooking(null);
+    setConfirmedBooking(null);
+    setBanner(null);
+  };
+
+  const handleBackToShowtimes = () => {
+    setSelectedEventId(null);
+    setActiveEvent(null);
+    setSeats([]);
+    setPendingBooking(null);
+    setConfirmedBooking(null);
+    setBanner(null);
+    void loadEvents();
+  };
+
   return (
     <div className="min-h-screen bg-[#F5F2EB] text-[#181614] font-sans">
       <HeaderBar
-        events={events}
-        selectedEventId={selectedEventId}
-        onSelectEvent={(id) => {
-          setSelectedEventId(id);
-          setPendingBooking(null);
-          setConfirmedBooking(null);
-          setBanner(null);
-        }}
         user={user}
-        onQuickSwitchDemoUser={(email) => void handleLogin(email, 'password')}
-        onOpenAuthModal={() => setAuthModalOpen(true)}
+        showingSeatMap={selectedEventId !== null}
+        onGoToShowtimes={handleBackToShowtimes}
+        onOpenMyTickets={() => void handleOpenMyTickets()}
+        onOpenAuthModal={openAuthModal}
         onLogout={() => void handleLogout()}
-        authBusy={authBusy}
       />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <AuditoriumMap
-          event={activeEvent}
-          seats={seats}
-          shakingSeats={shakingSeats}
-          banner={banner}
-          onDismissBanner={() => setBanner(null)}
-          onSeatClick={(seat) => void handleSeatClick(seat)}
+      {selectedEventId === null ? (
+        <ShowtimesBrowser
+          events={events}
+          loading={eventsLoading}
+          onSelectShowtime={handleSelectShowtime}
         />
+      ) : (
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <AuditoriumMap
+            event={activeEvent}
+            seats={seats}
+            shakingSeats={shakingSeats}
+            banner={banner}
+            onBackToShowtimes={handleBackToShowtimes}
+            onDismissBanner={() => setBanner(null)}
+            onSeatClick={(seat) => void handleSeatClick(seat)}
+          />
 
-        <TicketStub
-          event={activeEvent}
-          user={user}
-          myHeldSeats={myHeldSeats}
-          holdExpiresAt={holdExpiresAt}
-          bookingFeeCents={bookingFeeCents}
-          pendingBooking={pendingBooking}
-          confirmedBooking={confirmedBooking}
-          busy={busy}
-          onReleaseSeat={(id) => void handleReleaseSeat(id)}
-          onReleaseAll={() => void handleReleaseAll()}
-          onCreateBooking={() => void handleCreateBooking()}
-          onSimulatePayment={() => void handleSimulatePayment()}
-          onResetConfirmed={() => setConfirmedBooking(null)}
-          onOpenAuthModal={() => setAuthModalOpen(true)}
-        />
-      </main>
+          <TicketStub
+            event={activeEvent}
+            user={user}
+            myHeldSeats={myHeldSeats}
+            holdExpiresAt={holdExpiresAt}
+            bookingFeeCents={bookingFeeCents}
+            pendingBooking={pendingBooking}
+            confirmedBooking={confirmedBooking}
+            busy={busy}
+            onReleaseSeat={(id) => void handleReleaseSeat(id)}
+            onReleaseAll={() => void handleReleaseAll()}
+            onCreateBooking={() => void handleCreateBooking()}
+            onSimulatePayment={() => void handleSimulatePayment()}
+            onResetConfirmed={() => setConfirmedBooking(null)}
+            onOpenAuthModal={() => openAuthModal('login')}
+          />
+        </main>
+      )}
 
       <AuthModal
         open={authModalOpen}
+        initialMode={authModalMode}
         busy={authBusy}
         error={authError}
         onClose={() => setAuthModalOpen(false)}
         onLogin={handleLogin}
         onRegister={handleRegister}
+      />
+
+      <MyTicketsModal
+        open={ticketsOpen}
+        bookings={myBookings}
+        loading={ticketsLoading}
+        onClose={() => setTicketsOpen(false)}
       />
     </div>
   );

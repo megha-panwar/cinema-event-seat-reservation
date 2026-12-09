@@ -6,6 +6,7 @@ interface AuditoriumMapProps {
   seats: SeatItem[];
   shakingSeats: string[];
   banner: { text: string; tone: 'error' | 'success' } | null;
+  onBackToShowtimes: () => void;
   onDismissBanner: () => void;
   onSeatClick: (seat: SeatItem) => void;
 }
@@ -15,30 +16,42 @@ export function AuditoriumMap({
   seats,
   shakingSeats,
   banner,
+  onBackToShowtimes,
   onDismissBanner,
   onSeatClick,
 }: AuditoriumMapProps) {
   const rows = Array.from(new Set(seats.map((s) => s.row_label))).sort();
 
   const formattedDate = event
-    ? new Date(event.starts_at).toLocaleString('en-GB', {
+    ? new Date(event.starts_at).toLocaleString('en-IN', {
         weekday: 'short',
         day: '2-digit',
         month: 'short',
         hour: '2-digit',
         minute: '2-digit',
+        hour12: true,
       })
     : '';
 
   return (
     <section className="lg:col-span-7 bg-[#FFFDF9] border border-[#D8D1C4] rounded-md p-4 sm:p-6">
+      <div className="mb-3">
+        <button
+          type="button"
+          onClick={onBackToShowtimes}
+          className="font-mono text-xs text-[#635E55] hover:text-[#181614] inline-flex items-center gap-1"
+        >
+          ← Back to Dehradun Showtimes
+        </button>
+      </div>
+
       <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-[#D8D1C4]">
         <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-[#635E55]">
-            {event?.venue_name ?? 'Loading venue...'}
+          <p className="font-mono text-xs uppercase tracking-wider text-[#B43227]">
+            {event ? `${event.screen_name} · ${event.venue_name}, ${event.city}` : 'Loading screen...'}
           </p>
           <h1 className="font-editorial text-2xl sm:text-3xl font-medium text-[#181614] mt-0.5">
-            {event?.title ?? 'Select a performance'}
+            {event?.title ?? 'Loading movie...'}
           </h1>
         </div>
         {event && (
@@ -73,16 +86,18 @@ export function AuditoriumMap({
         </div>
       )}
 
+      {/* Cinema Screen Proscenium */}
       <div className="mt-5 mb-6 flex flex-col items-center">
         <svg className="w-full max-w-md h-10 text-[#9A9284]" viewBox="0 0 400 40" fill="none" aria-hidden="true">
           <path d="M24 32 Q200 4 376 32" stroke="currentColor" strokeWidth="2" />
           <path d="M24 32 Q200 4 376 32 L364 39 Q200 14 36 39 Z" fill="#EAE5DA" />
         </svg>
         <span className="font-mono text-xs tracking-widest uppercase text-[#635E55] -mt-2">
-          {event?.stage_label ?? 'STAGE · PROSCENIUM'}
+          {event?.stage_label ?? 'SCREEN THIS WAY'}
         </span>
       </div>
 
+      {/* Seat Grid */}
       <div className="overflow-x-auto pb-2">
         <div className="min-w-[460px] flex flex-col items-center gap-2">
           {rows.map((rowLabel) => {
@@ -92,8 +107,9 @@ export function AuditoriumMap({
 
             return (
               <div key={rowLabel} className="w-full flex flex-col items-center">
-                {rowLabel === 'A' && <TierDivider label="ORCHESTRA FRONT · €28" />}
-                {rowLabel === 'C' && <TierDivider label="GRAND TIER · €18" className="mt-3" />}
+                {rowLabel === 'A' && <TierDivider label="SILVER · ₹180 (FRONT)" />}
+                {rowLabel === 'C' && <TierDivider label="GOLD · ₹260 (EXECUTIVE)" className="mt-3" />}
+                {rowLabel === 'E' && <TierDivider label="PLATINUM · ₹380 (RECLINER)" className="mt-3" />}
 
                 <div className="flex items-center gap-1.5">
                   <span className="w-5 text-center font-mono text-xs text-[#635E55]">
@@ -121,12 +137,14 @@ export function AuditoriumMap({
         </div>
       </div>
 
-      <div className="mt-6 pt-4 border-t border-[#D8D1C4] flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-[#635E55]">
-        <LegendSwatch boxClass="bg-[#FFFDF9] border-[#9A9284] border-b-[3px]" label="Grand Tier (€18)" />
-        <LegendSwatch boxClass="bg-[#FFF8EB] border-[#9E7B3B] border-b-[3px]" label="Orchestra (€28)" />
-        <LegendSwatch boxClass="bg-[#1B4D3E] border-[#1B4D3E]" label="Held by You" />
-        <LegendSwatch boxClass="bg-[#F6E7CE] border-dashed border-[#B97319]" label="Held (Other Guest)" />
-        <LegendSwatch boxClass="seat-booked-hatch border-[#B8B1A3]" label="Booked" />
+      {/* Legend */}
+      <div className="mt-6 pt-4 border-t border-[#D8D1C4] flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[#635E55]">
+        <LegendSwatch boxClass="bg-[#FFFDF9] border-[#9A9284] border-b-[3px]" label="Silver (₹180)" />
+        <LegendSwatch boxClass="bg-[#FFF8EB] border-[#9E7B3B] border-b-[3px]" label="Gold (₹260)" />
+        <LegendSwatch boxClass="bg-[#F9F2F4] border-[#6B2D3D] border-b-[3px]" label="Platinum (₹380)" />
+        <LegendSwatch boxClass="bg-[#1B4D3E] border-[#1B4D3E]" label="Selected" />
+        <LegendSwatch boxClass="bg-[#F6E7CE] border-dashed border-[#B97319]" label="Held (Other)" />
+        <LegendSwatch boxClass="seat-booked-hatch border-[#B8B1A3]" label="Sold" />
       </div>
     </section>
   );

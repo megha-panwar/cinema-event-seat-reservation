@@ -1,6 +1,6 @@
 import type { Booking, EventSummary, SeatMapResponse, User } from '../types/boxOffice';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -43,6 +43,11 @@ async function request<T>(
   }
 
   return data as T;
+}
+
+export function formatInr(paise: number): string {
+  const rupees = paise / 100;
+  return Number.isInteger(rupees) ? `₹${rupees}` : `₹${rupees.toFixed(2)}`;
 }
 
 export const api = {
@@ -100,6 +105,10 @@ export const api = {
       },
       token
     );
+  },
+
+  getBookings(token: string) {
+    return request<{ bookings: Booking[] }>('/bookings', {}, token);
   },
 
   createBooking(eventId: number, seatIds: number[], token: string) {

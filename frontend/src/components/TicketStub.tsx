@@ -1,3 +1,4 @@
+import { formatInr } from '../api/client';
 import { useCountdown } from '../hooks/useCountdown';
 import type { Booking, EventSummary, SeatItem, User } from '../types/boxOffice';
 
@@ -18,9 +19,11 @@ interface TicketStubProps {
   onOpenAuthModal: () => void;
 }
 
-function formatEuro(cents: number): string {
-  return `€${(cents / 100).toFixed(2)}`;
-}
+const TIER_NAMES: Record<SeatItem['tier'], string> = {
+  silver: 'Silver',
+  gold: 'Gold',
+  platinum: 'Platinum',
+};
 
 export function TicketStub({
   event,
@@ -42,6 +45,16 @@ export function TicketStub({
   const subtotal = myHeldSeats.reduce((sum, s) => sum + s.price_cents, 0);
   const total = subtotal + bookingFeeCents;
 
+  const showtimeText = event
+    ? new Date(event.starts_at).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : '';
+
   return (
     <aside className="lg:col-span-5 lg:sticky lg:top-20">
       <div className="bg-[#FFFDF9] border border-[#D8D1C4] rounded-md relative">
@@ -51,7 +64,7 @@ export function TicketStub({
               ADMISSION STUB
             </span>
             <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#EAE5DA] text-[#181614]">
-              {user ? `Guest: ${user.name}` : 'Guest: Not signed in'}
+              {user ? user.name : 'Guest'}
             </span>
           </div>
 
@@ -59,13 +72,13 @@ export function TicketStub({
             {event?.title ?? 'Box Office'}
           </h2>
           <p className="font-mono text-xs text-[#635E55] mt-0.5">
-            {event?.venue_name ?? ''}
+            {event ? `${event.screen_name} · ${showtimeText}` : ''}
           </p>
 
           {!confirmedBooking && myHeldSeats.length > 0 && secondsLeft > 0 && (
             <div className="mt-4 p-3 rounded bg-[#F5F2EB] border border-[#D8D1C4]">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#635E55] font-medium">Redis Seat Lock Active</span>
+                <span className="text-[#635E55] font-medium">Seat Lock Expires In</span>
                 <span className="font-mono tabular-nums font-semibold text-[#1B4D3E]">
                   {formatted}
                 </span>
@@ -97,7 +110,7 @@ export function TicketStub({
                     key={s.id}
                     className="font-mono text-xs px-2 py-1 rounded bg-[#1B4D3E] text-[#FFFDF9]"
                   >
-                    {s.seat_code} · {s.tier === 'orchestra' ? 'Orchestra' : 'Grand Tier'}
+                    {s.seat_code} · {TIER_NAMES[s.tier]}
                   </span>
                 ))}
               </div>
@@ -110,8 +123,8 @@ export function TicketStub({
               <p className="text-xs font-medium text-[#181614]">No seats selected</p>
               <p className="text-xs text-[#635E55] mt-1">
                 {user
-                  ? 'Click any available seat on the floorplan to acquire a 10-minute Redis lock.'
-                  : 'Sign in or select Alice R. / Bob M. in the header to lock seats.'}
+                  ? 'Select Silver, Gold, or Platinum seats on the floorplan to lock them for 10 minutes.'
+                  : 'Sign in or create an account to lock seats and book your tickets.'}
               </p>
             </div>
           ) : (
@@ -134,15 +147,13 @@ export function TicketStub({
                   <li key={s.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                     <div>
                       <span className="font-mono font-semibold text-[#181614]">
-                        ROW {s.row_label} · SEAT {String(s.seat_number).padStart(2, '0')}
+                        {s.seat_code}
                       </span>
-                      <span className="text-[#635E55] ml-1.5">
-                        {s.tier === 'orchestra' ? 'Orchestra' : 'Grand Tier'}
-                      </span>
+                      <span className="text-[#635E55] ml-2">{TIER_NAMES[s.tier]}</span>
                     </div>
                     <div className="flex items-center gap-2.5">
                       <span className="font-mono tabular-nums text-[#181614]">
-                        {formatEuro(s.price_cents)}
+                        {formatInr(s.price_cents)}
                       </span>
                       <button
                         type="button"
@@ -161,7 +172,6 @@ export function TicketStub({
           )}
         </div>
 
-        {/* Perforated Tear-Off Divider */}
         <div className="relative flex items-center my-1" aria-hidden="true">
           <div className="w-4 h-4 rounded-full bg-[#F5F2EB] border-r border-[#D8D1C4] -ml-2 shrink-0" />
           <div className="flex-1 border-t border-dashed border-[#D8D1C4]" />
@@ -174,7 +184,7 @@ export function TicketStub({
               <div className="flex items-center justify-between text-xs text-[#635E55]">
                 <span>Total Paid</span>
                 <span className="font-mono tabular-nums text-base font-semibold text-[#181614]">
-                  {formatEuro(confirmedBooking.total_cents)}
+                  {formatInr(confirmedBooking.total_cents)}
                 </span>
               </div>
               <button
@@ -182,7 +192,7 @@ export function TicketStub({
                 onClick={onResetConfirmed}
                 className="mt-4 w-full py-2.5 px-4 rounded border border-[#181614] text-xs font-medium text-[#181614] hover:bg-[#EAE5DA] transition-colors"
               >
-                Book Additional Seats
+                Book More Seats
               </button>
             </>
           ) : !user ? (
@@ -190,7 +200,7 @@ export function TicketStub({
               <div className="flex items-center justify-between text-xs text-[#635E55]">
                 <span>Total</span>
                 <span className="font-mono tabular-nums text-base font-semibold text-[#9A9284]">
-                  €0.00
+                  ₹0
                 </span>
               </div>
               <button
@@ -198,7 +208,7 @@ export function TicketStub({
                 onClick={onOpenAuthModal}
                 className="mt-4 w-full py-2.5 px-4 rounded bg-[#181614] hover:bg-[#312D29] text-[#FFFDF9] text-xs font-medium transition-colors"
               >
-                Sign in to Hold Seats
+                Sign in / Sign up to Book
               </button>
             </>
           ) : myHeldSeats.length === 0 ? (
@@ -206,7 +216,7 @@ export function TicketStub({
               <div className="flex items-center justify-between text-xs text-[#635E55]">
                 <span>Total</span>
                 <span className="font-mono tabular-nums text-base font-semibold text-[#9A9284]">
-                  €0.00
+                  ₹0
                 </span>
               </div>
               <button
@@ -223,18 +233,18 @@ export function TicketStub({
                 <div className="flex justify-between text-[#635E55]">
                   <span>Tickets ({myHeldSeats.length})</span>
                   <span className="font-mono tabular-nums text-[#181614]">
-                    {formatEuro(subtotal)}
+                    {formatInr(subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#635E55]">
-                  <span>Box-Office Fee</span>
+                  <span>Convenience Fee</span>
                   <span className="font-mono tabular-nums text-[#181614]">
-                    {formatEuro(bookingFeeCents)}
+                    {formatInr(bookingFeeCents)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-[#EAE5DA] text-sm font-semibold text-[#181614]">
-                  <span>Total</span>
-                  <span className="font-mono tabular-nums">{formatEuro(total)}</span>
+                  <span>Total Payable</span>
+                  <span className="font-mono tabular-nums">{formatInr(total)}</span>
                 </div>
               </div>
               <button
@@ -243,7 +253,7 @@ export function TicketStub({
                 onClick={onCreateBooking}
                 className="mt-4 w-full py-2.5 px-4 rounded bg-[#B43227] hover:bg-[#96271E] text-[#FFFDF9] text-xs font-medium tracking-wide transition-colors disabled:opacity-60"
               >
-                {busy ? 'Creating Reservation...' : 'Complete Reservation →'}
+                {busy ? 'Creating Reservation...' : 'Proceed to Pay →'}
               </button>
             </>
           ) : (
@@ -257,7 +267,7 @@ export function TicketStub({
                 </div>
                 <p className="text-[#635E55]">
                   Booking <span className="font-mono text-[#181614]">{pendingBooking.reference}</span>{' '}
-                  awaiting Stripe webhook <span className="font-mono">payment_intent.succeeded</span>.
+                  ready. Confirm via test Stripe payment:
                 </p>
               </div>
               <button
@@ -267,8 +277,8 @@ export function TicketStub({
                 className="mt-3 w-full py-2.5 px-4 rounded bg-[#1B4D3E] hover:bg-[#143B2F] text-[#FFFDF9] text-xs font-medium tracking-wide transition-colors disabled:opacity-60"
               >
                 {busy
-                  ? 'Processing Webhook...'
-                  : `Simulate Stripe Payment (${formatEuro(pendingBooking.total_cents)})`}
+                  ? 'Confirming Payment...'
+                  : `Pay ${formatInr(pendingBooking.total_cents)} (Test Stripe Webhook)`}
               </button>
             </>
           )}

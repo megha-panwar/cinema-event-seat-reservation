@@ -1,4 +1,5 @@
 export type SeatState = 'available' | 'held_by_me' | 'held_by_other' | 'booked';
+export type SeatTier = 'silver' | 'gold' | 'platinum';
 
 export interface User {
   id: number;
@@ -11,6 +12,12 @@ export interface EventSummary {
   slug: string;
   title: string;
   venue_name: string;
+  city: string;
+  screen_name: string;
+  language: string;
+  format: string;
+  certificate: string;
+  duration_minutes: number;
   stage_label: string;
   starts_at: string;
   rows_count: number;
@@ -24,7 +31,7 @@ export interface SeatItem {
   row_label: string;
   seat_number: number;
   seat_code: string;
-  tier: 'orchestra' | 'grand_tier';
+  tier: SeatTier;
   price_cents: number;
   state: SeatState;
   hold_expires_at: string | null;
@@ -47,13 +54,20 @@ export interface Booking {
   payment_intent_id: string | null;
   confirmed_at: string | null;
   created_at: string;
-  event: Pick<EventSummary, 'id' | 'title' | 'venue_name' | 'starts_at'> | null;
+  event: {
+    id: number;
+    title: string;
+    venue_name: string;
+    city?: string;
+    screen_name?: string;
+    starts_at: string;
+  } | null;
   seats: Array<{
     id: number;
     seat_code: string;
     row_label: string;
     seat_number: number;
-    tier: string;
+    tier: SeatTier;
     price_cents: number;
   }>;
 }
