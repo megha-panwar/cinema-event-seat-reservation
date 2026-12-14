@@ -172,6 +172,13 @@ seatbooking/
 
 ## 9. Installation & Setup
 
+### Clone the Repository
+```bash
+git clone https://github.com/megha-panwar/cinema-event-seat-reservation.git
+cd cinema-event-seat-reservation
+```
+*(GitHub hosts the source code and CI tests; running Option A or Option B below starts the app locally on your machine at `http://localhost:5173` and `http://localhost:8000`.)*
+
 ### Requirements
 - **Docker setup:** Docker Engine + Docker Compose
 - **Local non-Docker setup:** PHP `8.2+`, Composer `2.x`, Node.js `20+`, npm `10+`, MySQL `8.0` or SQLite, optional Redis `7+`
@@ -260,11 +267,17 @@ npm run build
 
 ## 11. Screenshots
 
-Add screenshots in `docs/` from your local running environment:
-- `docs/showtimes-browser.png` — Dehradun showtimes, movie search, and screen/date filters
-- `docs/seat-grid-overview.png` — Auditorium floorplan & perforated admission stub
-- `docs/concurrent-hold-conflict.png` — Side-by-side two-user `409 Conflict` demo
-- `docs/confirmed-ticket-pass.png` — Confirmed booking pass & My Tickets modal
+### Showtimes Browser & Auditorium / Date Filters
+![Showtimes Browser](docs/showtimes-browser.png)
+
+### Interactive Auditorium Seat Grid & Admission Stub
+![Seat Grid Overview](docs/seat-grid-overview.png)
+
+### Real-Time Two-User Seat Lock Conflict (`409 Conflict`)
+![Concurrent Hold Conflict](docs/concurrent-hold-conflict.png)
+
+### Confirmed Admission Pass After Webhook Verification
+![Confirmed Ticket Pass](docs/confirmed-ticket-pass.png)
 
 ---
 
