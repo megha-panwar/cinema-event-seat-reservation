@@ -24,6 +24,7 @@ export interface EventSummary {
   seats_per_row: number;
   total_seats_count: number;
   available_seats_count: number;
+  is_past?: boolean;
 }
 
 export interface SeatItem {
@@ -40,6 +41,8 @@ export interface SeatItem {
 export interface SeatMapResponse {
   event: EventSummary;
   hold_expires_at: string | null;
+  hold_ttl_seconds?: number;
+  max_seats_per_booking?: number;
   booking_fee_cents: number;
   seats: SeatItem[];
 }
@@ -47,11 +50,12 @@ export interface SeatMapResponse {
 export interface Booking {
   id: number;
   reference: string;
-  status: 'pending' | 'confirmed' | 'failed' | 'expired';
+  status: 'pending' | 'confirmed' | 'failed' | 'expired' | 'cancelled';
   subtotal_cents: number;
   fee_cents: number;
   total_cents: number;
   payment_intent_id: string | null;
+  expires_at?: string | null;
   confirmed_at: string | null;
   created_at: string;
   event: {

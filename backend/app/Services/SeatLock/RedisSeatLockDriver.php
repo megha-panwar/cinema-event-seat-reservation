@@ -2,35 +2,47 @@
 
 namespace App\Services\SeatLock;
 
+use App\Exceptions\SeatLockUnavailableException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use Throwable;
 
 class RedisSeatLockDriver implements SeatLockDriver
 {
     /**
-     * Lua script: atomically check all target seat keys, fail if any is owned by another user
-     * and not yet expired, otherwise set all keys with identical expiration timestamp.
+     * Lua script: atomically check target seat keys (KEYS[1..targetCount]), inspect all event
+     * seat keys (KEYS[1..#KEYS]) to preserve any active user hold expiration, fail if any target
+     * seat is held by another user, otherwise write all target locks with identical expiry.
      *
-     * KEYS: target seat lock keys
+     * KEYS[1..targetCount]: target seat lock keys
+     * KEYS[targetCount+1..#KEYS]: remaining event seat lock keys
      * ARGV[1]: user_id
      * ARGV[2]: ttl_seconds
-     * ARGV[3]: expires_at_unix
-     * ARGV[4]: current_unix_timestamp
+     * ARGV[3]: current_unix_timestamp
+     * ARGV[4]: target_count
      */
     private const ACQUIRE_LUA = <<<'LUA'
 local userId = tostring(ARGV[1])
 local ttl = tonumber(ARGV[2])
-local expiresAt = tonumber(ARGV[3])
-local nowTs = tonumber(ARGV[4])
+local nowTs = tonumber(ARGV[3])
+local targetCount = tonumber(ARGV[4])
 local conflicts = {}
+local minUserExp = nil
 
-for i, key in ipairs(KEYS) do
+for i = 1, targetCount do
+    local key = KEYS[i]
     local existing = redis.call('GET', key)
     if existing then
         local owner, existingExp = string.match(existing, '^(%d+):(%d+)$')
-        if owner and owner ~= userId and tonumber(existingExp) > nowTs then
-            local seatId = string.match(key, ':(%d+)$')
-            table.insert(conflicts, tonumber(seatId))
+        local expNum = tonumber(existingExp)
+        if owner and expNum and expNum > nowTs then
+            if owner ~= userId then
+                local seatId = string.match(key, ':(%d+)$')
+                table.insert(conflicts, tonumber(seatId))
+            elseif not minUserExp or expNum < minUserExp then
+                minUserExp = expNum
+            end
         end
     end
 end
@@ -39,9 +51,25 @@ if #conflicts > 0 then
     return {0, unpack(conflicts)}
 end
 
+for i = targetCount + 1, #KEYS do
+    local existing = redis.call('GET', KEYS[i])
+    if existing then
+        local owner, existingExp = string.match(existing, '^(%d+):(%d+)$')
+        local expNum = tonumber(existingExp)
+        if owner == userId and expNum and expNum > nowTs then
+            if not minUserExp or expNum < minUserExp then
+                minUserExp = expNum
+            end
+        end
+    end
+end
+
+local expiresAt = minUserExp or (nowTs + ttl)
+local effectiveTtl = math.max(1, expiresAt - nowTs)
 local payload = userId .. ':' .. tostring(expiresAt)
-for i, key in ipairs(KEYS) do
-    redis.call('SET', key, payload, 'EX', ttl)
+
+for i = 1, targetCount do
+    redis.call('SET', KEYS[i], payload, 'EX', effectiveTtl)
 end
 
 return {1, expiresAt}
@@ -67,23 +95,31 @@ LUA;
     public function acquireBatch(int $eventId, array $seatIds, array $existingEventSeatIds, int $userId, int $ttlSeconds): array
     {
         $now = Carbon::now()->getTimestamp();
-        $userHolds = array_filter(
-            $this->getEventHolds($eventId, $existingEventSeatIds),
-            fn (array $hold) => $hold['user_id'] === $userId
-        );
+        $targetIds = array_values(array_unique(array_map('intval', $seatIds)));
+        $otherIds = array_values(array_diff(array_map('intval', $existingEventSeatIds), $targetIds));
+        $allOrderedIds = array_merge($targetIds, $otherIds);
+        $keys = array_map(fn (int $id) => $this->key($eventId, $id), $allOrderedIds);
 
-        $expiresAt = count($userHolds) > 0
-            ? min(array_column($userHolds, 'expires_at'))
-            : $now + $ttlSeconds;
+        try {
+            $result = Redis::eval(
+                self::ACQUIRE_LUA,
+                count($keys),
+                ...array_merge($keys, [
+                    (string) $userId,
+                    (string) $ttlSeconds,
+                    (string) $now,
+                    (string) count($targetIds),
+                ])
+            );
+        } catch (Throwable $e) {
+            Log::error('Redis seat lock acquisition failed', [
+                'event_id' => $eventId,
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
 
-        $effectiveTtl = max(1, $expiresAt - $now);
-        $keys = array_map(fn (int $id) => $this->key($eventId, $id), $seatIds);
-
-        $result = Redis::eval(
-            self::ACQUIRE_LUA,
-            count($keys),
-            ...array_merge($keys, [(string) $userId, (string) $effectiveTtl, (string) $expiresAt, (string) $now])
-        );
+            throw new SeatLockUnavailableException(previous: $e);
+        }
 
         if ((int) ($result[0] ?? 0) === 1) {
             return [
@@ -107,7 +143,38 @@ LUA;
         }
 
         $keys = array_map(fn (int $id) => $this->key($eventId, $id), $seatIds);
-        Redis::eval(self::RELEASE_LUA, count($keys), ...array_merge($keys, [(string) $userId]));
+
+        try {
+            Redis::eval(self::RELEASE_LUA, count($keys), ...array_merge($keys, [(string) $userId]));
+        } catch (Throwable $e) {
+            Log::error('Redis seat lock release failed', [
+                'event_id' => $eventId,
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw new SeatLockUnavailableException(previous: $e);
+        }
+    }
+
+    public function forceClearBatch(int $eventId, array $seatIds): void
+    {
+        if ($seatIds === []) {
+            return;
+        }
+
+        $keys = array_map(fn (int $id) => $this->key($eventId, $id), $seatIds);
+
+        try {
+            Redis::del($keys);
+        } catch (Throwable $e) {
+            Log::error('Redis seat lock force-clear failed', [
+                'event_id' => $eventId,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw new SeatLockUnavailableException(previous: $e);
+        }
     }
 
     public function getEventHolds(int $eventId, array $seatIds): array
@@ -117,7 +184,18 @@ LUA;
         }
 
         $keys = array_map(fn (int $id) => $this->key($eventId, $id), $seatIds);
-        $values = Redis::mget($keys);
+
+        try {
+            $values = Redis::mget($keys);
+        } catch (Throwable $e) {
+            Log::error('Redis seat lock read failed', [
+                'event_id' => $eventId,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw new SeatLockUnavailableException(previous: $e);
+        }
+
         $now = Carbon::now()->getTimestamp();
         $holds = [];
 

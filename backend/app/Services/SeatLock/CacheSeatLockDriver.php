@@ -74,7 +74,41 @@ class CacheSeatLockDriver implements SeatLockDriver
                 }
             }
 
-            Cache::put($this->mapKey($eventId), $current, now()->addMinutes(15));
+            if ($current === []) {
+                Cache::forget($this->mapKey($eventId));
+
+                return;
+            }
+
+            $maxExpiresAt = max(array_column($current, 'expires_at'));
+            $ttlSeconds = max(60, ($maxExpiresAt - $now) + 60);
+            Cache::put($this->mapKey($eventId), $current, now()->addSeconds($ttlSeconds));
+        });
+    }
+
+    public function forceClearBatch(int $eventId, array $seatIds): void
+    {
+        if ($seatIds === []) {
+            return;
+        }
+
+        Cache::lock("seat_hold_mutex:{$eventId}", 5)->block(3, function () use ($eventId, $seatIds) {
+            $now = Carbon::now()->getTimestamp();
+            $current = $this->readEventMap($eventId, $now);
+
+            foreach ($seatIds as $seatId) {
+                unset($current[(int) $seatId]);
+            }
+
+            if ($current === []) {
+                Cache::forget($this->mapKey($eventId));
+
+                return;
+            }
+
+            $maxExpiresAt = max(array_column($current, 'expires_at'));
+            $ttlSeconds = max(60, ($maxExpiresAt - $now) + 60);
+            Cache::put($this->mapKey($eventId), $current, now()->addSeconds($ttlSeconds));
         });
     }
 

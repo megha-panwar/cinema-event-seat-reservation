@@ -69,6 +69,13 @@ class ArraySeatLockDriver implements SeatLockDriver
         }
     }
 
+    public function forceClearBatch(int $eventId, array $seatIds): void
+    {
+        foreach ($seatIds as $seatId) {
+            unset($this->locks[$this->key($eventId, $seatId)]);
+        }
+    }
+
     public function getEventHolds(int $eventId, array $seatIds): array
     {
         $now = Carbon::now()->getTimestamp();

@@ -1,5 +1,8 @@
-import type { EventSummary, SeatItem } from '../types/boxOffice';
+import { useMemo } from 'react';
+import type { EventSummary, SeatItem, SeatTier } from '../types/boxOffice';
+import { TIER_LABELS, formatInr, formatShowDateTime } from '../utils/formatters';
 import { SeatButton } from './SeatButton';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface AuditoriumMapProps {
   event: EventSummary | null;
@@ -11,6 +14,18 @@ interface AuditoriumMapProps {
   onSeatClick: (seat: SeatItem) => void;
 }
 
+const TIER_SUBTITLES: Record<SeatTier, string> = {
+  silver: 'FRONT',
+  gold: 'EXECUTIVE',
+  platinum: 'RECLINER',
+};
+
+const TIER_SWATCH_CLASSES: Record<SeatTier, string> = {
+  silver: 'bg-[#FFFDF9] border-[#9A9284] border-b-[3px]',
+  gold: 'bg-[#FFF8EB] border-[#9E7B3B] border-b-[3px]',
+  platinum: 'bg-[#F9F2F4] border-[#6B2D3D] border-b-[3px]',
+};
+
 export function AuditoriumMap({
   event,
   seats,
@@ -20,18 +35,19 @@ export function AuditoriumMap({
   onDismissBanner,
   onSeatClick,
 }: AuditoriumMapProps) {
-  const rows = Array.from(new Set(seats.map((s) => s.row_label))).sort();
+  const rows = useMemo(() => Array.from(new Set(seats.map((s) => s.row_label))).sort(), [seats]);
 
-  const formattedDate = event
-    ? new Date(event.starts_at).toLocaleString('en-IN', {
-        weekday: 'short',
-        day: '2-digit',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      })
-    : '';
+  const tierSummary = useMemo(() => {
+    const map = new Map<SeatTier, number>();
+    for (const seat of seats) {
+      if (!map.has(seat.tier)) {
+        map.set(seat.tier, seat.price_cents);
+      }
+    }
+    return Array.from(map.entries()).map(([tier, priceCents]) => ({ tier, priceCents }));
+  }, [seats]);
+
+  const formattedDate = event ? formatShowDateTime(event.starts_at, true) : '';
 
   return (
     <section className="lg:col-span-7 bg-[#FFFDF9] border border-[#D8D1C4] rounded-md p-4 sm:p-6">
@@ -67,23 +83,12 @@ export function AuditoriumMap({
       </div>
 
       {banner && (
-        <div
-          className={
-            banner.tone === 'success'
-              ? 'mt-4 px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 bg-[#EEF5F2] border-[#1B4D3E] text-[#1B4D3E]'
-              : 'mt-4 px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 bg-[#FDF2F0] border-[#B43227] text-[#8F241B]'
-          }
-          role="status"
-        >
-          <span>{banner.text}</span>
-          <button
-            type="button"
-            onClick={onDismissBanner}
-            className="font-mono text-xs opacity-75 hover:opacity-100"
-          >
-            Dismiss
-          </button>
-        </div>
+        <StatusBanner
+          text={banner.text}
+          tone={banner.tone}
+          onDismiss={onDismissBanner}
+          className="mt-4"
+        />
       )}
 
       {/* Cinema Screen Proscenium */}
@@ -98,27 +103,44 @@ export function AuditoriumMap({
       </div>
 
       {/* Seat Grid */}
+      <p className="sm:hidden text-center font-mono text-[11px] text-[#635E55] mb-2">
+        ← Swipe auditorium to view all seats →
+      </p>
       <div className="overflow-x-auto pb-2">
         <div className="min-w-[460px] flex flex-col items-center gap-2">
-          {rows.map((rowLabel) => {
+          {rows.map((rowLabel, rowIndex) => {
             const rowSeats = seats
               .filter((s) => s.row_label === rowLabel)
               .sort((a, b) => a.seat_number - b.seat_number);
 
+            const prevRowLabel = rowIndex > 0 ? rows[rowIndex - 1] : null;
+            const prevTier = prevRowLabel
+              ? seats.find((s) => s.row_label === prevRowLabel)?.tier
+              : null;
+            const currentTier = rowSeats[0]?.tier;
+            const currentPrice = rowSeats[0]?.price_cents ?? 0;
+            const showTierHeader = currentTier && currentTier !== prevTier;
+            const aisleAfterIndex = Math.floor(rowSeats.length / 2);
+
             return (
               <div key={rowLabel} className="w-full flex flex-col items-center">
-                {rowLabel === 'A' && <TierDivider label="SILVER · ₹180 (FRONT)" />}
-                {rowLabel === 'C' && <TierDivider label="GOLD · ₹260 (EXECUTIVE)" className="mt-3" />}
-                {rowLabel === 'E' && <TierDivider label="PLATINUM · ₹380 (RECLINER)" className="mt-3" />}
+                {showTierHeader && (
+                  <TierDivider
+                    label={`${TIER_LABELS[currentTier].toUpperCase()} · ${formatInr(currentPrice)} (${TIER_SUBTITLES[currentTier]})`}
+                    className={rowIndex > 0 ? 'mt-3' : ''}
+                  />
+                )}
 
                 <div className="flex items-center gap-1.5">
                   <span className="w-5 text-center font-mono text-xs text-[#635E55]">
                     {rowLabel}
                   </span>
 
-                  {rowSeats.map((seat) => (
+                  {rowSeats.map((seat, seatIdx) => (
                     <div key={seat.id} className="flex items-center">
-                      {seat.seat_number === 6 && <div className="w-5 shrink-0" />}
+                      {aisleAfterIndex > 0 && seatIdx === aisleAfterIndex && (
+                        <div className="w-5 shrink-0" />
+                      )}
                       <SeatButton
                         seat={seat}
                         shaking={shakingSeats.includes(seat.seat_code)}
@@ -139,9 +161,13 @@ export function AuditoriumMap({
 
       {/* Legend */}
       <div className="mt-6 pt-4 border-t border-[#D8D1C4] flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[#635E55]">
-        <LegendSwatch boxClass="bg-[#FFFDF9] border-[#9A9284] border-b-[3px]" label="Silver (₹180)" />
-        <LegendSwatch boxClass="bg-[#FFF8EB] border-[#9E7B3B] border-b-[3px]" label="Gold (₹260)" />
-        <LegendSwatch boxClass="bg-[#F9F2F4] border-[#6B2D3D] border-b-[3px]" label="Platinum (₹380)" />
+        {tierSummary.map(({ tier, priceCents }) => (
+          <LegendSwatch
+            key={tier}
+            boxClass={TIER_SWATCH_CLASSES[tier]}
+            label={`${TIER_LABELS[tier]} (${formatInr(priceCents)})`}
+          />
+        ))}
         <LegendSwatch boxClass="bg-[#1B4D3E] border-[#1B4D3E]" label="Selected" />
         <LegendSwatch boxClass="bg-[#F6E7CE] border-dashed border-[#B97319]" label="Held (Other)" />
         <LegendSwatch boxClass="seat-booked-hatch border-[#B8B1A3]" label="Sold" />

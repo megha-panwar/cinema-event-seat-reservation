@@ -1,17 +1,11 @@
-import { formatInr } from '../api/client';
 import type { SeatItem } from '../types/boxOffice';
+import { TIER_LABELS, formatInr } from '../utils/formatters';
 
 interface SeatButtonProps {
   seat: SeatItem;
   shaking: boolean;
   onSelect: (seat: SeatItem) => void;
 }
-
-const TIER_LABELS: Record<SeatItem['tier'], string> = {
-  silver: 'Silver',
-  gold: 'Gold',
-  platinum: 'Platinum',
-};
 
 export function SeatButton({ seat, shaking, onSelect }: SeatButtonProps) {
   const isBooked = seat.state === 'booked';
@@ -53,7 +47,7 @@ export function SeatButton({ seat, shaking, onSelect }: SeatButtonProps) {
       disabled={isBooked}
       onClick={() => onSelect(seat)}
       title={`${seat.seat_code} · ${tierLabel} (${priceLabel})`}
-      aria-label={`Seat ${seat.seat_code}, ${tierLabel}, ${seat.state.replace('_', ' ')}`}
+      aria-label={`Seat ${seat.seat_code}, ${tierLabel}, ${seat.state.replace(/_/g, ' ')}`}
       className={className}
     >
       {String(seat.seat_number).padStart(2, '0')}

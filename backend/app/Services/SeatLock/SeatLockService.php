@@ -20,6 +20,10 @@ class SeatLockService
      */
     public function acquire(Event $event, array $seatIds, int $userId): array
     {
+        if ($event->status !== 'active' || $event->starts_at?->isPast()) {
+            throw new SeatConflictException('This showtime has already started or ended.', [], 422);
+        }
+
         $seatIds = array_values(array_unique(array_map('intval', $seatIds)));
         $eventSeats = $event->seats()->get(['id', 'seat_code', 'status']);
         $seatsById = $eventSeats->keyBy('id');
@@ -92,6 +96,34 @@ class SeatLockService
             : array_values(array_intersect($allSeatIds, array_map('intval', $seatIds)));
 
         $this->driver->releaseBatch($event->id, $targets, $userId);
+    }
+
+    /**
+     * Unconditionally clear seat locks after durable booking confirmation.
+     *
+     * @param  int[]  $seatIds
+     */
+    public function forceClear(Event $event, array $seatIds): void
+    {
+        $allSeatIds = $event->seats()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $targets = array_values(array_intersect($allSeatIds, array_map('intval', $seatIds)));
+
+        $this->driver->forceClearBatch($event->id, $targets);
+    }
+
+    /**
+     * Release all holds owned by a user across active events (e.g. on explicit logout).
+     */
+    public function releaseAllForUser(int $userId): void
+    {
+        $events = Event::query()->where('status', 'active')->get(['id']);
+
+        foreach ($events as $event) {
+            $seatIds = $event->seats()->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if ($seatIds !== []) {
+                $this->driver->releaseBatch($event->id, $seatIds, $userId);
+            }
+        }
     }
 
     /**

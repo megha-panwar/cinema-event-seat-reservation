@@ -74,3 +74,60 @@ it('renders seat availability states for held_by_me, held_by_other, and booked',
         ->and($seats['A03']['state'])->toBe('held_by_other')
         ->and($seats['A04']['state'])->toBe('available');
 });
+
+it('excludes past showtimes from events list and rejects holds on past events', function () {
+    $alice = User::factory()->create();
+    $past = Event::factory()->create(['title' => 'Past Gala', 'starts_at' => now()->subHour()]);
+    $past->generateSeats();
+    $future = Event::factory()->create(['title' => 'Upcoming Gala', 'starts_at' => now()->addHour()]);
+    $future->generateSeats();
+
+    $this->getJson('/api/events')
+        ->assertOk()
+        ->assertJsonCount(1, 'events')
+        ->assertJsonPath('events.0.title', 'Upcoming Gala');
+
+    $seat = $past->seats()->first();
+    $this->actingAs($alice, 'sanctum')
+        ->postJson("/api/events/{$past->id}/holds", ['seat_ids' => [$seat->id]])
+        ->assertStatus(422);
+});
+
+it('releases active seat holds when a user logs out', function () {
+    $alice = User::factory()->create();
+    $bob = User::factory()->create();
+    $event = Event::factory()->create();
+    $event->generateSeats();
+    $seat = $event->seats()->where('seat_code', 'A01')->first();
+
+    $token = $alice->createToken('box-office-ui')->plainTextToken;
+
+    $this->withToken($token)
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seat->id]])
+        ->assertCreated();
+
+    $this->withToken($token)
+        ->postJson('/api/auth/logout')
+        ->assertOk();
+
+    // Seat should immediately be available to Bob
+    $this->actingAs($bob, 'sanctum')
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seat->id]])
+        ->assertCreated();
+});
+
+it('rate limits repeated failed login attempts with 429', function () {
+    User::factory()->create(['email' => 'rate@example.com']);
+
+    for ($i = 0; $i < 10; $i++) {
+        $this->postJson('/api/auth/login', [
+            'email' => 'rate@example.com',
+            'password' => 'wrong-password',
+        ])->assertStatus(422);
+    }
+
+    $this->postJson('/api/auth/login', [
+        'email' => 'rate@example.com',
+        'password' => 'wrong-password',
+    ])->assertStatus(429);
+});

@@ -21,6 +21,13 @@ interface SeatLockDriver
     public function releaseBatch(int $eventId, array $seatIds, int $userId): void;
 
     /**
+     * Unconditionally clear locks for seats after durable booking confirmation.
+     *
+     * @param  int[]  $seatIds
+     */
+    public function forceClearBatch(int $eventId, array $seatIds): void;
+
+    /**
      * Inspect active holds for all seats of an event.
      *
      * @param  int[]  $seatIds

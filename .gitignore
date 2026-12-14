@@ -13,15 +13,18 @@ frontend/.env.*
 /backend/vendor/
 /frontend/node_modules/
 /frontend/dist/
+*.tsbuildinfo
 
-# Laravel Runtime & Testing
+# Laravel Runtime, Logs & Testing
 /backend/storage/*.key
 /backend/storage/logs/*.log
+*.log
 /backend/storage/framework/cache/*
 /backend/storage/framework/sessions/*
 /backend/storage/framework/views/*
 /backend/bootstrap/cache/*.php
 /backend/.phpunit.result.cache
+/backend/.phpunit.cache/
 /backend/database/*.sqlite
 
 # IDE & OS

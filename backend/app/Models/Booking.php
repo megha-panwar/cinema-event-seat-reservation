@@ -19,6 +19,8 @@ class Booking extends Model
 
     public const STATUS_EXPIRED = 'expired';
 
+    public const STATUS_CANCELLED = 'cancelled';
+
     protected $fillable = [
         'reference',
         'user_id',
@@ -28,6 +30,7 @@ class Booking extends Model
         'fee_cents',
         'total_cents',
         'payment_intent_id',
+        'expires_at',
         'confirmed_at',
     ];
 
@@ -35,6 +38,7 @@ class Booking extends Model
         'subtotal_cents' => 'integer',
         'fee_cents' => 'integer',
         'total_cents' => 'integer',
+        'expires_at' => 'datetime',
         'confirmed_at' => 'datetime',
     ];
 

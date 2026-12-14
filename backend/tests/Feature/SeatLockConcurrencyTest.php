@@ -111,3 +111,49 @@ it('allows another user to acquire a seat once the hold ttl expires', function (
 
     Carbon::setTestNow();
 });
+
+it('returns 503 when redis seat locking is unavailable', function () {
+    $alice = User::factory()->create();
+    $event = Event::factory()->create();
+    $event->generateSeats();
+    $seat = $event->seats()->where('seat_code', 'A05')->first();
+
+    $this->app->singleton(\App\Services\SeatLock\SeatLockDriver::class, fn () => new \App\Services\SeatLock\RedisSeatLockDriver);
+
+    \Illuminate\Support\Facades\Redis::shouldReceive('mget')
+        ->once()
+        ->andThrow(new RuntimeException('Connection refused'));
+
+    $this->actingAs($alice, 'sanctum')
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seat->id]])
+        ->assertStatus(503);
+});
+
+it('supports atomic batch hold and owner-checked release via cache driver', function () {
+    $alice = User::factory()->create();
+    $bob = User::factory()->create();
+    $event = Event::factory()->create();
+    $event->generateSeats();
+
+    $seatE01 = $event->seats()->where('seat_code', 'E01')->first();
+    $seatE02 = $event->seats()->where('seat_code', 'E02')->first();
+
+    $this->app->singleton(\App\Services\SeatLock\SeatLockDriver::class, fn () => new \App\Services\SeatLock\CacheSeatLockDriver);
+
+    $this->actingAs($alice, 'sanctum')
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seatE01->id]])
+        ->assertCreated();
+
+    $this->actingAs($bob, 'sanctum')
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seatE01->id, $seatE02->id]])
+        ->assertStatus(409)
+        ->assertJsonPath('conflicting_seats', ['E01']);
+
+    $this->actingAs($alice, 'sanctum')
+        ->deleteJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seatE01->id]])
+        ->assertOk();
+
+    $this->actingAs($bob, 'sanctum')
+        ->postJson("/api/events/{$event->id}/holds", ['seat_ids' => [$seatE01->id, $seatE02->id]])
+        ->assertCreated();
+});

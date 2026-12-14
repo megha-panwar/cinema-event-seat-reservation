@@ -1,59 +1,58 @@
-import { formatInr } from '../api/client';
 import { useCountdown } from '../hooks/useCountdown';
 import type { Booking, EventSummary, SeatItem, User } from '../types/boxOffice';
+import { TIER_LABELS, formatInr, formatShowDateTime } from '../utils/formatters';
+import { EmptyState } from './ui/EmptyState';
 
 interface TicketStubProps {
   event: EventSummary | null;
   user: User | null;
   myHeldSeats: SeatItem[];
   holdExpiresAt: string | null;
+  holdTtlSeconds: number;
+  maxSeatsPerBooking: number;
   bookingFeeCents: number;
   pendingBooking: Booking | null;
   confirmedBooking: Booking | null;
   busy: boolean;
+  onHoldExpired: () => void;
   onReleaseSeat: (seatId: number) => void;
   onReleaseAll: () => void;
   onCreateBooking: () => void;
+  onCancelBooking: (bookingId: number) => void;
   onSimulatePayment: () => void;
   onResetConfirmed: () => void;
   onOpenAuthModal: () => void;
 }
-
-const TIER_NAMES: Record<SeatItem['tier'], string> = {
-  silver: 'Silver',
-  gold: 'Gold',
-  platinum: 'Platinum',
-};
 
 export function TicketStub({
   event,
   user,
   myHeldSeats,
   holdExpiresAt,
+  holdTtlSeconds,
+  maxSeatsPerBooking,
   bookingFeeCents,
   pendingBooking,
   confirmedBooking,
   busy,
+  onHoldExpired,
   onReleaseSeat,
   onReleaseAll,
   onCreateBooking,
+  onCancelBooking,
   onSimulatePayment,
   onResetConfirmed,
   onOpenAuthModal,
 }: TicketStubProps) {
-  const { formatted, progressPct, secondsLeft } = useCountdown(holdExpiresAt);
+  const { formatted, progressPct, secondsLeft } = useCountdown(
+    holdExpiresAt,
+    holdTtlSeconds,
+    onHoldExpired
+  );
+  const holdMinutes = Math.max(1, Math.round(holdTtlSeconds / 60));
   const subtotal = myHeldSeats.reduce((sum, s) => sum + s.price_cents, 0);
   const total = subtotal + bookingFeeCents;
-
-  const showtimeText = event
-    ? new Date(event.starts_at).toLocaleString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      })
-    : '';
+  const showtimeText = event ? formatShowDateTime(event.starts_at) : '';
 
   return (
     <aside className="lg:col-span-5 lg:sticky lg:top-20">
@@ -110,7 +109,7 @@ export function TicketStub({
                     key={s.id}
                     className="font-mono text-xs px-2 py-1 rounded bg-[#1B4D3E] text-[#FFFDF9]"
                   >
-                    {s.seat_code} · {TIER_NAMES[s.tier]}
+                    {s.seat_code} · {TIER_LABELS[s.tier]}
                   </span>
                 ))}
               </div>
@@ -119,19 +118,20 @@ export function TicketStub({
               </p>
             </div>
           ) : myHeldSeats.length === 0 ? (
-            <div className="mt-2 py-6 px-4 text-center border border-dashed border-[#D8D1C4] rounded bg-[#F5F2EB]/60">
-              <p className="text-xs font-medium text-[#181614]">No seats selected</p>
-              <p className="text-xs text-[#635E55] mt-1">
-                {user
-                  ? 'Select Silver, Gold, or Platinum seats on the floorplan to lock them for 10 minutes.'
-                  : 'Sign in or create an account to lock seats and book your tickets.'}
-              </p>
-            </div>
+            <EmptyState
+              title="No seats selected"
+              description={
+                user
+                  ? `Select Silver, Gold, or Platinum seats on the floorplan to lock them for ${holdMinutes} minute${holdMinutes === 1 ? '' : 's'}.`
+                  : 'Sign in or create an account to lock seats and book your tickets.'
+              }
+              className="mt-2"
+            />
           ) : (
             <div className="mt-2">
               <div className="flex items-center justify-between text-xs text-[#635E55] mb-2">
                 <span className="font-mono uppercase tracking-wider">
-                  YOUR SELECTION ({myHeldSeats.length}/6)
+                  YOUR SELECTION ({myHeldSeats.length}/{maxSeatsPerBooking})
                 </span>
                 <button
                   type="button"
@@ -149,7 +149,7 @@ export function TicketStub({
                       <span className="font-mono font-semibold text-[#181614]">
                         {s.seat_code}
                       </span>
-                      <span className="text-[#635E55] ml-2">{TIER_NAMES[s.tier]}</span>
+                      <span className="text-[#635E55] ml-2">{TIER_LABELS[s.tier]}</span>
                     </div>
                     <div className="flex items-center gap-2.5">
                       <span className="font-mono tabular-nums text-[#181614]">
@@ -279,6 +279,14 @@ export function TicketStub({
                 {busy
                   ? 'Confirming Payment...'
                   : `Pay ${formatInr(pendingBooking.total_cents)} (Test Stripe Webhook)`}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onCancelBooking(pendingBooking.id)}
+                className="mt-2 w-full py-2 px-4 rounded border border-[#D8D1C4] hover:border-[#B43227] text-[#635E55] hover:text-[#8F241B] text-xs font-medium transition-colors disabled:opacity-60"
+              >
+                Cancel Reservation
               </button>
             </>
           )}

@@ -45,10 +45,7 @@ async function request<T>(
   return data as T;
 }
 
-export function formatInr(paise: number): string {
-  const rupees = paise / 100;
-  return Number.isInteger(rupees) ? `₹${rupees}` : `₹${rupees.toFixed(2)}`;
-}
+export { formatInr } from '../utils/formatters';
 
 export const api = {
   login(email: string, password: string) {
@@ -74,8 +71,12 @@ export const api = {
     return request<{ message: string }>('/auth/logout', { method: 'POST' }, token);
   },
 
+  me(token: string) {
+    return request<User>('/auth/user', {}, token);
+  },
+
   getEvents() {
-    return request<{ events: EventSummary[] }>('/events');
+    return request<{ events: EventSummary[] }>('/events?per_page=50');
   },
 
   getSeatMap(eventId: number, token?: string | null) {
@@ -126,6 +127,14 @@ export const api = {
     return request<{ message: string; booking: Booking }>(
       `/bookings/${bookingId}/simulate-payment`,
       { method: 'POST' },
+      token
+    );
+  },
+
+  cancelBooking(bookingId: number, token: string) {
+    return request<{ message: string; booking: Booking }>(
+      `/bookings/${bookingId}`,
+      { method: 'DELETE' },
       token
     );
   },

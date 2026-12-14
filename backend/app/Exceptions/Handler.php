@@ -22,7 +22,7 @@ class Handler extends ExceptionHandler
      * @var array<int, class-string<\Throwable>>
      */
     protected $dontReport = [
-        //
+        SeatConflictException::class,
     ];
 
     /**
@@ -41,6 +41,19 @@ class Handler extends ExceptionHandler
      */
     public function register(): void
     {
+        $this->renderable(function (SeatConflictException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'conflicting_seats' => $e->conflictingSeats,
+            ], $e->statusCode);
+        });
+
+        $this->renderable(function (SeatLockUnavailableException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], $e->statusCode);
+        });
+
         $this->reportable(function (Throwable $e) {
             //
         });
