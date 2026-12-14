@@ -14,7 +14,11 @@
 uses(
     Tests\TestCase::class,
     Illuminate\Foundation\Testing\RefreshDatabase::class,
-)->in('Feature');
+)->beforeEach(function () {
+    if (config('services.seat_lock.driver') === 'redis') {
+        \Illuminate\Support\Facades\Redis::flushdb();
+    }
+})->in('Feature');
 
 /*
 |--------------------------------------------------------------------------
